@@ -18,26 +18,33 @@
  * on pageflip events (if requested)
  */
 
-static void vblank_get(struct msm_kms *kms, unsigned crtc_mask)
+static unsigned int vblank_get(struct msm_kms *kms, unsigned crtc_mask)
 {
 	struct drm_crtc *crtc;
+	unsigned int acquired = 0;
 
 	for_each_crtc_mask(kms->dev, crtc, crtc_mask) {
 		if (!crtc->state->active)
 			continue;
-		drm_crtc_vblank_get(crtc);
+		if (drm_crtc_vblank_get(crtc))
+			continue;
+		acquired |= drm_crtc_mask(crtc);
 	}
+
+	return acquired;
 }
 
 static void vblank_put(struct msm_kms *kms, unsigned crtc_mask)
 {
 	struct drm_crtc *crtc;
 
-	for_each_crtc_mask(kms->dev, crtc, crtc_mask) {
-		if (!crtc->state->active)
-			continue;
+	/*
+	 * Only put what was actually acquired: drm_vblank_enable() drops the
+	 * reference again when the CRTC cannot enable vblank, and putting it
+	 * anyway trips drm_vblank_put()'s refcount check.
+	 */
+	for_each_crtc_mask(kms->dev, crtc, crtc_mask)
 		drm_crtc_vblank_put(crtc);
-	}
 }
 
 static void lock_crtcs(struct msm_kms *kms, unsigned int crtc_mask)
@@ -62,6 +69,7 @@ static void unlock_crtcs(struct msm_kms *kms, unsigned int crtc_mask)
 static void msm_atomic_async_commit(struct msm_kms *kms, int crtc_idx)
 {
 	unsigned crtc_mask = BIT(crtc_idx);
+	unsigned int vblank_mask;
 
 	trace_msm_atomic_async_commit_start(crtc_mask);
 
@@ -76,7 +84,7 @@ static void msm_atomic_async_commit(struct msm_kms *kms, int crtc_idx)
 
 	kms->funcs->enable_commit(kms);
 
-	vblank_get(kms, crtc_mask);
+	vblank_mask = vblank_get(kms, crtc_mask);
 
 	/*
 	 * Flush hardware updates:
@@ -91,7 +99,7 @@ static void msm_atomic_async_commit(struct msm_kms *kms, int crtc_idx)
 	kms->funcs->wait_flush(kms, crtc_mask);
 	trace_msm_atomic_wait_flush_finish(crtc_mask);
 
-	vblank_put(kms, crtc_mask);
+	vblank_put(kms, vblank_mask);
 
 	kms->funcs->complete_commit(kms, crtc_mask);
 	unlock_crtcs(kms, crtc_mask);
@@ -206,6 +214,7 @@ void msm_atomic_commit_tail(struct drm_atomic_state *state)
 	struct msm_kms *kms = priv->kms;
 	struct drm_crtc *async_crtc = NULL;
 	unsigned crtc_mask = get_crtc_mask(state);
+	unsigned int vblank_mask;
 	bool async = can_do_async(state, &async_crtc);
 
 	trace_msm_atomic_commit_tail_start(async, crtc_mask);
@@ -282,7 +291,7 @@ fallback:
 	 */
 	kms->pending_crtc_mask &= ~crtc_mask;
 
-	vblank_get(kms, crtc_mask);
+	vblank_mask = vblank_get(kms, crtc_mask);
 
 	/*
 	 * Flush hardware updates:
@@ -297,7 +306,7 @@ fallback:
 	kms->funcs->wait_flush(kms, crtc_mask);
 	trace_msm_atomic_wait_flush_finish(crtc_mask);
 
-	vblank_put(kms, crtc_mask);
+	vblank_put(kms, vblank_mask);
 
 	lock_crtcs(kms, crtc_mask);
 	kms->funcs->complete_commit(kms, crtc_mask);
