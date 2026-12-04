@@ -6,6 +6,8 @@
 
 #include <linux/adreno-smmu-priv.h>
 #include <linux/io-pgtable.h>
+#include <linux/of.h>
+#include <linux/of_address.h>
 #include "msm_drv.h"
 #include "msm_mmu.h"
 
@@ -402,6 +404,50 @@ static const struct msm_mmu_funcs funcs = {
 		.resume_translation = msm_iommu_resume_translation,
 };
 
+/*
+ * sagit: the bootloader hands over with the panel still scanning the splash
+ * out of its framebuffer through display SID 0.  Attaching a fresh page table
+ * takes that mapping away, the scanout misses and the machine stops dead at
+ * ~0.96 s.  Put the splash back at exactly the address it already uses, so the
+ * picture survives until the DPU reprograms the panel.
+ */
+static void msm_iommu_keep_splash(struct msm_iommu *iommu, struct device *dev)
+{
+	struct device_node *chosen, *fb = NULL;
+	struct resource res;
+	int ret;
+
+	if (!of_machine_is_compatible("qcom,msm8998"))
+		return;
+
+	if (!dev->of_node ||
+	    !of_device_is_compatible(dev->of_node, "qcom,msm8998-mdss"))
+		return;
+
+	chosen = of_find_node_by_path("/chosen");
+	if (!chosen)
+		return;
+
+	for_each_child_of_node(chosen, fb)
+		if (of_device_is_compatible(fb, "simple-framebuffer"))
+			break;
+
+	if (!fb || of_address_to_resource(fb, 0, &res)) {
+		of_node_put(fb);
+		of_node_put(chosen);
+		return;
+	}
+
+	ret = iommu_map(iommu->domain, res.start, res.start,
+			resource_size(&res), IOMMU_READ | IOMMU_WRITE,
+			GFP_KERNEL);
+	dev_info(dev, "sagit: splash %pR kept mapped at its own IOVA (%d)\n",
+		 &res, ret);
+
+	of_node_put(fb);
+	of_node_put(chosen);
+}
+
 struct msm_mmu *msm_iommu_new(struct device *dev, unsigned long quirks)
 {
 	struct iommu_domain *domain;
@@ -424,6 +470,8 @@ struct msm_mmu *msm_iommu_new(struct device *dev, unsigned long quirks)
 	msm_mmu_init(&iommu->base, dev, &funcs, MSM_MMU_IOMMU);
 
 	atomic_set(&iommu->pagetables, 0);
+
+	msm_iommu_keep_splash(iommu, dev);
 
 	ret = iommu_attach_device(iommu->domain, dev);
 	if (ret) {

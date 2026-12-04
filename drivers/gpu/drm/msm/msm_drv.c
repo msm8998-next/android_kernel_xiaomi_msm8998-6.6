@@ -1276,15 +1276,15 @@ int msm_drv_probe(struct device *master_dev,
 /*
  * sagit bring-up switch: the bootloader hands over with the panel scanning
  * the splash out through display SID 0, and attaching the master's domain
- * right then used to stop the machine.  Allow the master back in from the
- * kernel command line (sagit.display_master=1) so the handover can be
- * measured without rebuilding.
+ * right then used to stop the machine.  msm_iommu_new() now keeps the splash
+ * mapped at its own IOVA, so the master is on by default; the switch stays
+ * around to take it back out without rebuilding.
  */
-static bool sagit_display_master;
+static bool sagit_display_master = true;
 
 static int __init sagit_display_master_setup(char *str)
 {
-	sagit_display_master = true;
+	(void)kstrtobool(str, &sagit_display_master);
 	return 1;
 }
 __setup("sagit.display_master=", sagit_display_master_setup);
