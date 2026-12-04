@@ -1273,6 +1273,18 @@ int msm_drv_probe(struct device *master_dev,
  * Used only for headlesss GPU instances
  */
 
+/*
+ * sagit bring-up switch: the bootloader hands over with the panel scanning
+ * the splash out through display SID 0, and attaching the master's domain
+ * right then used to stop the machine.  Allow the master back in from the
+ * kernel command line (msm.sagit_display_master=1) so the handover can be
+ * measured without rebuilding.
+ */
+static bool sagit_display_master;
+module_param(sagit_display_master, bool, 0444);
+MODULE_PARM_DESC(sagit_display_master,
+		 "Allow the DRM master to probe on msm8998 (sagit bring-up)");
+
 static int msm_pdev_probe(struct platform_device *pdev)
 {
 	/*
@@ -1285,9 +1297,9 @@ static int msm_pdev_probe(struct platform_device *pdev)
 	 * handover is handled (map the splash into the display domain, or
 	 * attach it only after the panel is retaken).
 	 */
-	if (of_machine_is_compatible("qcom,msm8998")) {
+	if (of_machine_is_compatible("qcom,msm8998") && !sagit_display_master) {
 		dev_err(&pdev->dev,
-			"sagit: display master disabled for bring-up\n");
+			"sagit: display master disabled for bring-up (msm.sagit_display_master=1 to force)\n");
 		return -ENODEV;
 	}
 
