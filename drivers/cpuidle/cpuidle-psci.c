@@ -408,24 +408,15 @@ static int psci_cpuidle_probe(struct platform_device *pdev)
 	struct cpuidle_device *dev;
 
 	/*
-	 * msm8998: every PSCI idle state here stops the architected timer and
-	 * the firmware has no broadcast timer to wake the CPU again.  Even the
-	 * driver's own "WFI" entry, which is PSCI CPU_SUSPEND(0), loses the
-	 * tick: with all DT states marked unusable the boot still starves
-	 * rcu_preempt from ~0.9 s until ~73 s ("timer wakeup didn't happen").
-	 * SET_SUSPEND_MODE is denied so the firmware cannot be switched to
-	 * platform-coordinated mode either.
-	 *
-	 * Do not register cpuidle at all, so do_idle() falls back to
-	 * default_idle_call() and arch_cpu_idle() executes a plain WFI, which
-	 * cannot lose the timer.  The vendor kernel instead drives the
-	 * SPM/LPM hardware directly, and this can be revisited once that is
-	 * implemented.
+	 * msm8998: do NOT bail out here.  Without a registered cpuidle driver
+	 * do_idle() falls back to default_idle_call() and the last CPU to go
+	 * idle spins in tick_nohz_idle_stop_tick with nobody programming the
+	 * next wakeup -- exactly the RCU stall that enabling CPU_IDLE fixed in
+	 * the first place.  The DT's retention/power-collapse states are
+	 * already marked unusable (they are local-timer-stop and the firmware
+	 * has no broadcast timer), so registering the driver leaves only its
+	 * own WFI state, which is a plain CPU_SUSPEND(0).
 	 */
-	if (of_machine_is_compatible("qcom,msm8998")) {
-		pr_err("msm8998: PSCI idle unusable, keeping plain WFI\n");
-		return -ENODEV;
-	}
 
 	for_each_possible_cpu(cpu) {
 		ret = psci_idle_init_cpu(&pdev->dev, cpu);
