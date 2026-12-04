@@ -24,7 +24,13 @@ static unsigned int vblank_get(struct msm_kms *kms, unsigned crtc_mask)
 	unsigned int acquired = 0;
 
 	for_each_crtc_mask(kms->dev, crtc, crtc_mask) {
-		if (!crtc->state->active)
+		/*
+		 * Only needed for the pageflip event's seqn/timestamp: without
+		 * a pending event there is nothing to stamp, and the commit may
+		 * well disable and re-enable the CRTC around us, leaving the
+		 * reference unbalanced.
+		 */
+		if (!crtc->state->active || !crtc->state->event)
 			continue;
 		if (drm_crtc_vblank_get(crtc))
 			continue;
