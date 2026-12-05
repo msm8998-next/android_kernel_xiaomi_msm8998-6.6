@@ -10,11 +10,35 @@
 #include <linux/io.h>
 #include <linux/interrupt.h>
 #include <linux/slab.h>
+#include <linux/atomic.h>
+#include <linux/jiffies.h>
+#include <linux/ktime.h>
+#include <linux/workqueue.h>
 
 #include <linux/rpmsg.h>
 #include <linux/soc/qcom/smd-rpm.h>
 
 #define RPM_REQUEST_TIMEOUT     (5 * HZ)
+
+/*
+ * sagit debug: these requests are sent while the glink channel's receive
+ * thread may not exist yet, and the console only appears once the USB gadget
+ * is up, so a printk next to the request would be lost.  Accumulate the
+ * numbers and print them from a delayed work after the console is alive.
+ */
+static atomic_t sagit_rpm_requests = ATOMIC_INIT(0);
+static atomic_t sagit_rpm_timeouts = ATOMIC_INIT(0);
+static atomic64_t sagit_rpm_max_us = ATOMIC64_INIT(0);
+static struct delayed_work sagit_rpm_stats;
+static bool stats_scheduled;
+
+static void sagit_rpm_stats_fn(struct work_struct *work)
+{
+	pr_info("sagit-rpm: requests=%d timeouts=%d max=%lldus\n",
+		atomic_read(&sagit_rpm_requests),
+		atomic_read(&sagit_rpm_timeouts),
+		atomic64_read(&sagit_rpm_max_us));
+}
 
 /**
  * struct qcom_smd_rpm - state of the rpm device driver
@@ -100,6 +124,7 @@ int qcom_rpm_smd_write(struct qcom_smd_rpm *rpm,
 	static unsigned msg_id = 1;
 	int left;
 	int ret;
+	ktime_t start;
 	struct {
 		struct qcom_rpm_header hdr;
 		struct qcom_rpm_request req;
@@ -127,6 +152,8 @@ int qcom_rpm_smd_write(struct qcom_smd_rpm *rpm,
 	pkt->req.data_len = cpu_to_le32(count);
 	memcpy(pkt->payload, buf, count);
 
+	start = ktime_get();
+
 	ret = rpmsg_send(rpm->rpm_channel, pkt, size);
 	if (ret)
 		goto out;
@@ -136,6 +163,16 @@ int qcom_rpm_smd_write(struct qcom_smd_rpm *rpm,
 		ret = -ETIMEDOUT;
 	else
 		ret = rpm->ack_status;
+
+	{
+		u64 us = ktime_to_us(ktime_sub(ktime_get(), start));
+
+		atomic_inc(&sagit_rpm_requests);
+		if (!left)
+			atomic_inc(&sagit_rpm_timeouts);
+		if (us > atomic64_read(&sagit_rpm_max_us))
+			atomic64_set(&sagit_rpm_max_us, us);
+	}
 
 out:
 	kfree(pkt);
@@ -206,6 +243,12 @@ static int qcom_smd_rpm_probe(struct rpmsg_device *rpdev)
 	rpm->dev = &rpdev->dev;
 	rpm->rpm_channel = rpdev->ept;
 	dev_set_drvdata(&rpdev->dev, rpm);
+
+	if (!stats_scheduled) {
+		stats_scheduled = true;
+		INIT_DELAYED_WORK(&sagit_rpm_stats, sagit_rpm_stats_fn);
+		schedule_delayed_work(&sagit_rpm_stats, 40 * HZ);
+	}
 
 	return of_platform_populate(rpdev->dev.of_node, NULL, NULL, &rpdev->dev);
 }
