@@ -2017,12 +2017,15 @@ static int qcom_glink_announce_create(struct rpmsg_device *rpdev)
 		}
 	}
 
-	channel->rx_task = kthread_run(qcom_glink_rx_thread, channel, "glink-%s", channel->name);
-	if (IS_ERR(channel->rx_task)) {
-		CH_ERR(channel, "channel thread failed to run\n");
-		rc = PTR_ERR(channel->rx_task);
-		channel->rx_task = NULL;
-		goto exit;
+	if (!channel->rx_task) {
+		channel->rx_task = kthread_run(qcom_glink_rx_thread, channel,
+					       "glink-%s", channel->name);
+		if (IS_ERR(channel->rx_task)) {
+			CH_ERR(channel, "channel thread failed to run\n");
+			rc = PTR_ERR(channel->rx_task);
+			channel->rx_task = NULL;
+			goto exit;
+		}
 	}
 
 	if (of_property_read_bool(np, "qcom,ch-sched-rt"))
@@ -2407,6 +2410,23 @@ static int qcom_glink_rx_open(struct qcom_glink *glink, unsigned int rcid,
 	 * before initializing the rpmsg device.
 	 */
 	qcom_glink_send_open_ack(glink, channel);
+
+	/*
+	 * Start the receive thread before the rpmsg device is registered, so
+	 * that clients which send synchronous requests from their probe (the
+	 * RPM clock driver does) have their replies processed instead of
+	 * waiting for the announce_create() hook, which rpmsg core runs after
+	 * the driver's probe has already returned.
+	 */
+	if (create_device && !channel->rx_task) {
+		channel->rx_task = kthread_run(qcom_glink_rx_thread, channel,
+					       "glink-%s", channel->name);
+		if (IS_ERR(channel->rx_task)) {
+			ret = PTR_ERR(channel->rx_task);
+			channel->rx_task = NULL;
+			goto rcid_remove;
+		}
+	}
 
 	if (create_device) {
 		rpdev = kzalloc(sizeof(*rpdev), GFP_KERNEL);
