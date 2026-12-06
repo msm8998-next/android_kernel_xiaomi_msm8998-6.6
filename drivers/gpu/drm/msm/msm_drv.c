@@ -282,6 +282,17 @@ struct msm_gem_address_space *msm_kms_init_aspace(struct drm_device *dev)
 	else
 		iommu_dev = mdss_dev;
 
+	/*
+	 * sagit: attaching our own translating domain while the bootloader is
+	 * still scanning its splash out through the display SID wedges the
+	 * machine before USB comes up.  The mdss SMMU keeps its identity
+	 * default domain, so let the display run on physical addresses.
+	 */
+	if (of_machine_is_compatible("qcom,msm8998")) {
+		drm_info(dev, "sagit: skipping the display domain, using physical addresses\n");
+		return NULL;
+	}
+
 	mmu = msm_iommu_new(iommu_dev, 0);
 	if (IS_ERR(mmu))
 		return ERR_CAST(mmu);
@@ -1276,11 +1287,11 @@ int msm_drv_probe(struct device *master_dev,
 /*
  * sagit bring-up switch: the bootloader hands over with the panel scanning
  * the splash out through display SID 0, and attaching the master's domain
- * right then used to stop the machine.  msm_iommu_new() now keeps the splash
- * mapped at its own IOVA, so the master is on by default; the switch stays
- * around to take it back out without rebuilding.
+ * right then used to stop the machine.  msm_iommu_new() keeps the splash
+ * mapped at its own IOVA, but the master still makes booting non-deterministic,
+ * so it stays off by default; sagit.display_master=1 brings it back.
  */
-static bool sagit_display_master = true;
+static bool sagit_display_master;
 
 static int __init sagit_display_master_setup(char *str)
 {
