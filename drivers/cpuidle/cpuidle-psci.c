@@ -450,28 +450,6 @@ static int __init psci_idle_init(void)
 	struct platform_device *pdev;
 	int ret;
 
-	/*
-	 * sagit: FIXME -- the msm8998 firmware denies platform-coordinated
-	 * idle ("psci: [Firmware Bug]: failed to set PC mode: -3"), so every
-	 * CPU_SUSPEND here stops the local timer with nothing to wake it up.
-	 * rcu_preempt then stalls for thousands of jiffies on the sleepy CPU
-	 * and first-stage init is pushed out by tens of seconds.
-	 *
-	 * Skipped for now as a stop-gap.  Measured on sagit at 6.6.144: with
-	 * this driver first-stage init reaches crng_init at 45.1 s, without
-	 * it at 57.2 s, so this hook is actually the WORSE of the two and
-	 * only exists to keep the stall from being blamed on nothing.
-	 * do_idle() falls back to default_idle_call() -> arch_cpu_idle(),
-	 * which does not program the next wakeup on its own.
-	 *
-	 * FIXME: replace both paths with a real SPM/LPM implementation like
-	 * the vendor kernel has, then delete this early return.
-	 */
-	if (of_machine_is_compatible("qcom,msm8998")) {
-		pr_info("psci-cpuidle: skipped on msm8998, firmware denies PC mode\n");
-		return 0;
-	}
-
 	ret = platform_driver_register(&psci_cpuidle_driver);
 	if (ret)
 		return ret;

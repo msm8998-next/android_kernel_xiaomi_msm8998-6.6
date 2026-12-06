@@ -304,7 +304,15 @@
 				entry-latency-us = <814>;
 				exit-latency-us = <4562>;
 				min-residency-us = <9183>;
-				local-timer-stop;
+				/*
+				 * No local-timer-stop: msm8998 has no hardware
+				 * broadcast clock event, so the only broadcast
+				 * device is bc_hrtimer -- a software timer that
+				 * itself rides on the architected timer we would
+				 * be stopping.  Declaring TIMER_STOP here leaves
+				 * the CPU asleep with nothing able to wake it and
+				 * rcu_preempt starves for thousands of jiffies.
+				 */
 			};
 
 			BIG_CPU_SLEEP_0: cpu-sleep-1-0 {
@@ -325,7 +333,6 @@
 				entry-latency-us = <724>;
 				exit-latency-us = <2027>;
 				min-residency-us = <9419>;
-				local-timer-stop;
 			};
 		};
 	};

@@ -122,4 +122,4 @@ obj-$(CONFIG_QCOM_PMIC_ECID) += qcom-pmic-ecid.o
 obj-$(CONFIG_QCOM_CX_IPEAK) += cx_ipeak.o
 obj-$(CONFIG_SENSORS_SSC) += sensors_ssc.o
 
-obj-y += sagit-prev-log.o
+# sagit-prev-log disabled: maps 0xac000000, which is not reserved on this device
