@@ -1092,8 +1092,16 @@ static void dpu_crtc_disable(struct drm_crtc *crtc,
 		return;
 	}
 
-	/* Disable/save vblank irq handling */
-	drm_crtc_vblank_off(crtc);
+	/*
+	 * Only drop the vblank reference when the CRTC is really going away.
+	 * A disable/enable cycle that keeps the mode walks through here on
+	 * every fbdev damage commit, and drm_crtc_vblank_off() forces the
+	 * refcount to zero behind the back of the commit that took it, so the
+	 * paired put in msm_atomic_commit_tail() warns and the damage work
+	 * feeds the warning back into itself.
+	 */
+	if (old_crtc_state->mode_changed || !crtc->state->enable)
+		drm_crtc_vblank_off(crtc);
 
 	drm_for_each_encoder_mask(encoder, crtc->dev,
 				  old_crtc_state->encoder_mask) {

@@ -1155,12 +1155,26 @@ static void dsi_wait4video_eng_busy(struct msm_dsi_host *msm_host)
 	}
 }
 
+int dsi_tx_buf_alloc_v2(struct msm_dsi_host *msm_host, int size);
+int dsi_dma_base_get_v2(struct msm_dsi_host *msm_host, uint64_t *dma_base);
+
 int dsi_tx_buf_alloc_6g(struct msm_dsi_host *msm_host, int size)
 {
 	struct drm_device *dev = msm_host->dev;
 	struct msm_drm_private *priv = dev->dev_private;
 	uint64_t iova;
 	u8 *data;
+
+	/*
+	 * sagit: the display domain is deliberately not attached on msm8998
+	 * (see msm_mmu_create_display()), so priv->kms->aspace is NULL here.
+	 * msm_gem_kernel_new() cannot pin an object without an address space
+	 * and returns -EINVAL, which used to kill msm_dsi_host_modeset_init()
+	 * and with it the whole DPU probe. Fall back to a physically
+	 * contiguous buffer the DSI controller can DMA from directly.
+	 */
+	if (!priv->kms->aspace)
+		return dsi_tx_buf_alloc_v2(msm_host, size);
 
 	msm_host->aspace = msm_gem_address_space_get(priv->kms->aspace);
 
@@ -1222,6 +1236,9 @@ void msm_dsi_tx_buf_free(struct mipi_dsi_host *host)
 
 void *dsi_tx_buf_get_6g(struct msm_dsi_host *msm_host)
 {
+	if (!msm_host->tx_gem_obj)
+		return msm_host->tx_buf;
+
 	return msm_gem_get_vaddr(msm_host->tx_gem_obj);
 }
 
@@ -1339,6 +1356,10 @@ int dsi_dma_base_get_6g(struct msm_dsi_host *msm_host, uint64_t *dma_base)
 
 	if (!dma_base)
 		return -EINVAL;
+
+	/* sagit: no display domain, the buffer is already a physical address */
+	if (!priv->kms->aspace)
+		return dsi_dma_base_get_v2(msm_host, dma_base);
 
 	return msm_gem_get_and_pin_iova(msm_host->tx_gem_obj,
 				priv->kms->aspace, dma_base);

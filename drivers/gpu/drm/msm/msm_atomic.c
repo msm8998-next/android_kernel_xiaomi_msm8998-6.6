@@ -18,6 +18,15 @@
  * on pageflip events (if requested)
  */
 
+/*
+ * vblank_get() returns the mask of CRTCs that really hold a vblank reference.
+ * The commit tail disables and re-enables modesets in between, and
+ * drm_crtc_vblank_off() drops the references of the CRTCs it disables, so a
+ * CRTC that was acquired before the flush is not guaranteed to still hold the
+ * reference. Release only the ones that do, otherwise the put underflows the
+ * refcount and the fbdev damage path turns the warning into a self-feeding
+ * storm that starves userspace.
+ */
 static unsigned int vblank_get(struct msm_kms *kms, unsigned crtc_mask)
 {
 	struct drm_crtc *crtc;
@@ -38,13 +47,13 @@ static void vblank_put(struct msm_kms *kms, unsigned crtc_mask)
 {
 	struct drm_crtc *crtc;
 
-	/*
-	 * Only put what was actually acquired: drm_vblank_enable() drops the
-	 * reference again when the CRTC cannot enable vblank, and putting it
-	 * anyway trips drm_vblank_put()'s refcount check.
-	 */
-	for_each_crtc_mask(kms->dev, crtc, crtc_mask)
+	for_each_crtc_mask(kms->dev, crtc, crtc_mask) {
+		if (!crtc->state->active)
+			continue;
+		if (!crtc->state->event)
+			continue;
 		drm_crtc_vblank_put(crtc);
+	}
 }
 
 static void lock_crtcs(struct msm_kms *kms, unsigned int crtc_mask)
