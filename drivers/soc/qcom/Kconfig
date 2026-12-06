@@ -93,6 +93,19 @@ config QCOM_CRM_V2
 	  of hardware components aggregate requests for these resources and
 	  help apply the aggregated power state on the resource.
 
+config QCOM_CPR3
+	tristate "QCOM Core Power Reduction (CPR) v3/v4 support"
+	depends on ARCH_QCOM && HAS_IOMEM
+	select PM_OPP
+	select REGMAP
+	select NVMEM
+	help
+	  Say Y here to enable support for the CPR v3/v4 hardware, including
+	  the Hardened CPR (CPRh) found on MSM8998.  This driver provides the
+	  voltage corners that qcom-cpufreq-hw needs to program the OSM.
+
+	  If unsure, say N.
+
 config QCOM_CPR
 	tristate "QCOM Core Power Reduction (CPR) support"
 	depends on ARCH_QCOM && HAS_IOMEM
