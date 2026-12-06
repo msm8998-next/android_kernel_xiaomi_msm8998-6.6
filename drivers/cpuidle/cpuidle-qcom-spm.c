@@ -134,7 +134,11 @@ static int spm_cpuidle_drv_probe(struct platform_device *pdev)
 	if (!qcom_scm_is_available())
 		return -EPROBE_DEFER;
 
-	ret = qcom_scm_set_warm_boot_addr(cpu_resume_arm);
+	/*
+	 * arm64 has no cpu_resume_arm: the warm-boot entry is the generic
+	 * cpu_resume trampoline in arch/arm64/kernel/sleep.S.
+	 */
+	ret = qcom_scm_set_warm_boot_addr(cpu_resume);
 	if (ret)
 		return dev_err_probe(&pdev->dev, ret, "set warm boot addr failed");
 
